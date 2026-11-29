@@ -1,4 +1,5 @@
 use crate::Processor;
+use crate::core::monitor::Monitor;
 
 use crate::{
     core::{condition::Condition, exception::ExceptionHandling},
@@ -10,6 +11,7 @@ use super::ExecuteResult;
 /// Branching operations
 pub trait IsaMisc {
     fn exec_dmb(&self) -> ExecuteResult;
+    fn exec_clrex(&mut self) -> ExecuteResult;
     fn exec_dsb(&self) -> ExecuteResult;
     fn exec_isb(&self) -> ExecuteResult;
     fn exec_it(&mut self, firstcond: Condition, mask: u8) -> ExecuteResult;
@@ -26,6 +28,13 @@ impl IsaMisc for Processor {
     fn exec_dmb(&self) -> ExecuteResult {
         if self.condition_passed() {
             return Ok(ExecuteSuccess::Taken { cycles: 4 });
+        }
+        Ok(ExecuteSuccess::NotTaken)
+    }
+    fn exec_clrex(&mut self) -> ExecuteResult {
+        if self.condition_passed() {
+            self.clear_exclusive_local();
+            return Ok(ExecuteSuccess::Taken { cycles: 1 });
         }
         Ok(ExecuteSuccess::NotTaken)
     }
@@ -104,5 +113,21 @@ impl IsaMisc for Processor {
             return Ok(ExecuteSuccess::Taken { cycles: 1 });
         }
         Ok(ExecuteSuccess::NotTaken)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::instruction::Instruction;
+
+    #[test]
+    fn test_clrex_makes_following_store_exclusive_fail() {
+        let mut core = Processor::new();
+        core.set_exclusive_monitors(0x2000_0000, 4);
+
+        core.execute_internal(&Instruction::CLREX).unwrap();
+
+        assert!(!core.exclusive_monitors_pass(0x2000_0000, 4));
     }
 }

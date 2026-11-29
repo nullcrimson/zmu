@@ -18,6 +18,53 @@ use crate::core::{
 #[cfg(feature = "has-dsp-ext")]
 pub trait IsaParallelAddSub {
     fn exec_uadd8(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult;
+    fn exec_qadd16(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult;
+    fn exec_qsub16(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult;
+    fn exec_uqadd8(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult;
+    fn exec_uqadd16(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult;
+    fn exec_uqsub8(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult;
+    fn exec_uqsub16(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult;
+}
+
+#[cfg(feature = "has-dsp-ext")]
+type LaneOp = fn(u32, u32) -> u32;
+
+#[cfg(feature = "has-dsp-ext")]
+fn lanes(rn: u32, rm: u32, width: usize, op: LaneOp) -> u32 {
+    let mut result: u32 = 0;
+    for start in (0..32).step_by(width) {
+        let bits = start..start + width;
+        result.set_bits(
+            bits.clone(),
+            op(rn.get_bits(bits.clone()), rm.get_bits(bits)),
+        );
+    }
+    result
+}
+
+#[cfg(feature = "has-dsp-ext")]
+fn signed_sat16(value: i32) -> u32 {
+    u32::from(value.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as u16)
+}
+
+#[cfg(feature = "has-dsp-ext")]
+fn halfword_as_i32(halfword: u32) -> i32 {
+    i32::from(halfword as u16 as i16)
+}
+
+#[cfg(feature = "has-dsp-ext")]
+fn exec_lanes(
+    core: &mut Processor,
+    params: &Reg3NoSetFlagsParams,
+    width: usize,
+    op: LaneOp,
+) -> ExecuteSuccess {
+    if core.condition_passed() {
+        let result = lanes(core.get_r(params.rn), core.get_r(params.rm), width, op);
+        core.set_r(params.rd, result);
+        return ExecuteSuccess::Taken { cycles: 1 };
+    }
+    ExecuteSuccess::NotTaken
 }
 
 #[cfg(feature = "has-dsp-ext")]
@@ -47,6 +94,34 @@ impl IsaParallelAddSub for Processor {
         }
         Ok(ExecuteSuccess::NotTaken)
     }
+
+    fn exec_qadd16(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult {
+        Ok(exec_lanes(self, params, 16, |n, m| {
+            signed_sat16(halfword_as_i32(n) + halfword_as_i32(m))
+        }))
+    }
+
+    fn exec_qsub16(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult {
+        Ok(exec_lanes(self, params, 16, |n, m| {
+            signed_sat16(halfword_as_i32(n) - halfword_as_i32(m))
+        }))
+    }
+
+    fn exec_uqadd8(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult {
+        Ok(exec_lanes(self, params, 8, |n, m| (n + m).min(0xff)))
+    }
+
+    fn exec_uqadd16(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult {
+        Ok(exec_lanes(self, params, 16, |n, m| (n + m).min(0xffff)))
+    }
+
+    fn exec_uqsub8(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult {
+        Ok(exec_lanes(self, params, 8, u32::saturating_sub))
+    }
+
+    fn exec_uqsub16(&mut self, params: &Reg3NoSetFlagsParams) -> ExecuteResult {
+        Ok(exec_lanes(self, params, 16, u32::saturating_sub))
+    }
 }
 
 #[cfg(all(test, not(feature = "has-dsp-ext")))]
@@ -70,5 +145,135 @@ mod tests {
         };
         let result = core.execute_internal(&instruction);
         assert_eq!(result, Err(Fault::UndefInstr));
+    }
+}
+
+#[cfg(all(test, feature = "has-dsp-ext"))]
+mod dsp_tests {
+    use crate::Processor;
+    use crate::core::{
+        instruction::{Instruction, Reg3NoSetFlagsParams},
+        register::{BaseReg, Reg},
+    };
+    use crate::executor::ExecutorHelper;
+
+    #[test]
+    fn test_qadd16_saturates_both_lanes() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R1, 0x7000_9000);
+        core.set_r(Reg::R2, 0x2000_e000);
+
+        let instruction = Instruction::QADD16 {
+            params: Reg3NoSetFlagsParams {
+                rd: Reg::R0,
+                rn: Reg::R1,
+                rm: Reg::R2,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0x7fff_8000);
+        assert_eq!(core.psr.value, 0);
+    }
+
+    #[test]
+    fn test_qsub16_saturates_high_lane() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R1, 0x8000_0005);
+        core.set_r(Reg::R2, 0x0001_0003);
+
+        let instruction = Instruction::QSUB16 {
+            params: Reg3NoSetFlagsParams {
+                rd: Reg::R0,
+                rn: Reg::R1,
+                rm: Reg::R2,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0x8000_0002);
+        assert_eq!(core.psr.value, 0);
+    }
+
+    #[test]
+    fn test_uqadd8_saturates_per_byte() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R1, 0x80ff_1001);
+        core.set_r(Reg::R2, 0x9001_2002);
+
+        let instruction = Instruction::UQADD8 {
+            params: Reg3NoSetFlagsParams {
+                rd: Reg::R0,
+                rn: Reg::R1,
+                rm: Reg::R2,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0xffff_3003);
+        assert_eq!(core.psr.value, 0);
+    }
+
+    #[test]
+    fn test_uqadd16_saturates_high_lane() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R1, 0xffff_1234);
+        core.set_r(Reg::R2, 0x0001_0001);
+
+        let instruction = Instruction::UQADD16 {
+            params: Reg3NoSetFlagsParams {
+                rd: Reg::R0,
+                rn: Reg::R1,
+                rm: Reg::R2,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0xffff_1235);
+        assert_eq!(core.psr.value, 0);
+    }
+
+    #[test]
+    fn test_uqsub8_clamps_to_zero() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R1, 0x1020_3040);
+        core.set_r(Reg::R2, 0x2010_3050);
+
+        let instruction = Instruction::UQSUB8 {
+            params: Reg3NoSetFlagsParams {
+                rd: Reg::R0,
+                rn: Reg::R1,
+                rm: Reg::R2,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0x0010_0000);
+        assert_eq!(core.psr.value, 0);
+    }
+
+    #[test]
+    fn test_uqsub16_clamps_to_zero() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R1, 0x0005_8000);
+        core.set_r(Reg::R2, 0x0006_0001);
+
+        let instruction = Instruction::UQSUB16 {
+            params: Reg3NoSetFlagsParams {
+                rd: Reg::R0,
+                rn: Reg::R1,
+                rm: Reg::R2,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0x0000_7fff);
+        assert_eq!(core.psr.value, 0);
     }
 }

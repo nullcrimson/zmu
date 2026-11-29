@@ -186,3 +186,89 @@ fn test_decode_ulmull() {
         }
     );
 }
+
+#[test]
+#[cfg(feature = "has-dsp-ext")]
+fn test_decode_smlalbb() {
+    // 0xfbc2_0183 -> SMLALBB R0, R1, R2, R3
+    assert_eq!(
+        decode_32(0xfbc2_0183),
+        Instruction::SMLALXY {
+            params: Reg643232HighParams {
+                rdlo: Reg::R0,
+                rdhi: Reg::R1,
+                rn: Reg::R2,
+                rm: Reg::R3,
+                n_high: false,
+                m_high: false,
+            }
+        }
+    );
+}
+
+#[test]
+#[cfg(feature = "has-dsp-ext")]
+fn test_decode_smlalbt() {
+    // 0xfbc6_4597 -> SMLALBT R4, R5, R6, R7
+    assert_eq!(
+        decode_32(0xfbc6_4597),
+        Instruction::SMLALXY {
+            params: Reg643232HighParams {
+                rdlo: Reg::R4,
+                rdhi: Reg::R5,
+                rn: Reg::R6,
+                rm: Reg::R7,
+                n_high: false,
+                m_high: true,
+            }
+        }
+    );
+}
+
+#[test]
+#[cfg(feature = "has-dsp-ext")]
+fn test_decode_smlaltb() {
+    // 0xfbca_89ab -> SMLALTB R8, R9, R10, R11
+    assert_eq!(
+        decode_32(0xfbca_89ab),
+        Instruction::SMLALXY {
+            params: Reg643232HighParams {
+                rdlo: Reg::R8,
+                rdhi: Reg::R9,
+                rn: Reg::R10,
+                rm: Reg::R11,
+                n_high: true,
+                m_high: false,
+            }
+        }
+    );
+}
+
+#[test]
+#[cfg(feature = "has-dsp-ext")]
+fn test_decode_smlaltt() {
+    // 0xfbc0_ceb1 -> SMLALTT R12, LR, R0, R1
+    assert_eq!(
+        decode_32(0xfbc0_ceb1),
+        Instruction::SMLALXY {
+            params: Reg643232HighParams {
+                rdlo: Reg::R12,
+                rdhi: Reg::LR,
+                rn: Reg::R0,
+                rm: Reg::R1,
+                n_high: true,
+                m_high: true,
+            }
+        }
+    );
+}
+
+#[test]
+#[cfg(feature = "has-dsp-ext")]
+fn test_decode_smlalbb_rdlo_eq_rdhi_is_udf() {
+    // 0xfbc2_1183 -> SMLALBB R1, R1, R2, R3 (UNPREDICTABLE)
+    match decode_32(0xfbc2_1183) {
+        Instruction::UDF { thumb32, .. } => assert!(thumb32),
+        other => panic!("expected UDF, got {other:?}"),
+    }
+}

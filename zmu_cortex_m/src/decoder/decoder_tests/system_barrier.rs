@@ -50,3 +50,9 @@ fn test_decode_itttt_cc() {
         }
     );
 }
+
+#[test]
+fn test_decode_clrex() {
+    // 0xf3bf_8f2f -> CLREX
+    assert_eq!(decode_32(0xf3bf_8f2f), Instruction::CLREX);
+}
