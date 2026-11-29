@@ -26,3 +26,7 @@ has-dsp-ext = []
 armv6m = []
 armv7m = []
 armv7em = ["has-dsp-ext"]
+
+[[example]]
+name = "isa_fuzz"
+required-features = ["armv7em"]
