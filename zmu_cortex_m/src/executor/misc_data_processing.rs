@@ -22,6 +22,7 @@ pub trait IsaMiscDataProcessing {
 
     fn exec_clz(&mut self, params: Reg2RdRmParams) -> ExecuteResult;
     fn exec_rev(&mut self, params: Reg2RdRmParams) -> ExecuteResult;
+    fn exec_rbit(&mut self, params: Reg2RdRmParams) -> ExecuteResult;
     fn exec_rev16(&mut self, params: Reg2RdRmParams) -> ExecuteResult;
     fn exec_revsh(&mut self, params: Reg2RdRmParams) -> ExecuteResult;
     #[cfg(feature = "has-dsp-ext")]
@@ -31,6 +32,15 @@ pub trait IsaMiscDataProcessing {
 }
 
 impl IsaMiscDataProcessing for Processor {
+    fn exec_rbit(&mut self, params: Reg2RdRmParams) -> ExecuteResult {
+        if self.condition_passed() {
+            let result = self.get_r(params.rm).reverse_bits();
+            self.set_r(params.rd, result);
+            return Ok(ExecuteSuccess::Taken { cycles: 1 });
+        }
+        Ok(ExecuteSuccess::NotTaken)
+    }
+
     fn exec_bfc(&mut self, params: &BfcParams) -> ExecuteResult {
         if self.condition_passed() {
             if params.msbit >= params.lsbit {
@@ -308,5 +318,21 @@ mod tests {
         };
         let result = core.execute_internal(&instruction);
         assert_eq!(result, Err(Fault::UndefInstr));
+    }
+
+    #[test]
+    fn test_rbit() {
+        let mut core = Processor::new();
+        core.set_r(Reg::R2, 0x1234_5678);
+
+        let instruction = Instruction::RBIT {
+            params: Reg2RdRmParams {
+                rd: Reg::R1,
+                rm: Reg::R2,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R1), 0x1e6a_2c48);
     }
 }

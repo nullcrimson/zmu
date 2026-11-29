@@ -28,6 +28,8 @@ mod misc_data_processing;
 mod multiply;
 mod packing;
 mod parallel_add;
+mod saturate;
+mod saturating_add_sub;
 mod shift;
 mod signed_multiply;
 mod status_register;
@@ -54,6 +56,9 @@ use multiply::IsaMultiply;
 use packing::IsaPacking;
 #[cfg(feature = "has-dsp-ext")]
 use parallel_add::IsaParallelAddSub;
+use saturate::IsaSaturate;
+#[cfg(feature = "has-dsp-ext")]
+use saturating_add_sub::IsaSaturatingAddSub;
 use shift::IsaShift;
 use signed_multiply::IsaSignedMultiply;
 use status_register::IsaStatusRegister;
@@ -475,24 +480,41 @@ impl ExecutorHelper for Processor {
             Instruction::SMLA { params } => self.exec_smla(params),
             #[cfg(not(feature = "has-dsp-ext"))]
             Instruction::SMLA { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::SMLALXY { params } => self.exec_smlalxy(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::SMLALXY { .. } => Err(Fault::UndefInstr),
 
             // --------------------------------------------
             //
             // Group: Saturating instructions (ARMv7-M base arch)
             //
             // --------------------------------------------
+            Instruction::USAT { params } => self.exec_usat(params),
 
             // --------------------------------------------
             //
             // Group: Saturating instructions (ARMv7-M DSP extensions)
             //
             // --------------------------------------------
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::USAT16 { params } => self.exec_usat16(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::USAT16 { .. } => Err(Fault::UndefInstr),
 
             // --------------------------------------------
             //
             // Group: Saturating add/sub (ARMv7-M DSP extensions)
             //
             // --------------------------------------------
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::QADD { params } => self.exec_qadd(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::QADD { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::QSUB { params } => self.exec_qsub(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::QSUB { .. } => Err(Fault::UndefInstr),
 
             // --------------------------------------------
             //
@@ -511,6 +533,26 @@ impl ExecutorHelper for Processor {
             //
             // --------------------------------------------
             Instruction::UXTAB { params } => self.exec_uxtab(params),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::SXTAH { params } => self.exec_sxtah(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::SXTAH { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::UXTAH { params } => self.exec_uxtah(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::UXTAH { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::UXTB16 { params } => self.exec_uxtb16(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::UXTB16 { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::PKHBT { params } => self.exec_pkh(params, false),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::PKHBT { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::PKHTB { params } => self.exec_pkh(params, true),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::PKHTB { .. } => Err(Fault::UndefInstr),
 
             // --------------------------------------------
             //
@@ -530,6 +572,30 @@ impl ExecutorHelper for Processor {
             Instruction::UADD8 { params } => self.exec_uadd8(params),
             #[cfg(not(feature = "has-dsp-ext"))]
             Instruction::UADD8 { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::QADD16 { params } => self.exec_qadd16(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::QADD16 { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::QSUB16 { params } => self.exec_qsub16(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::QSUB16 { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::UQADD8 { params } => self.exec_uqadd8(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::UQADD8 { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::UQADD16 { params } => self.exec_uqadd16(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::UQADD16 { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::UQSUB8 { params } => self.exec_uqsub8(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::UQSUB8 { .. } => Err(Fault::UndefInstr),
+            #[cfg(feature = "has-dsp-ext")]
+            Instruction::UQSUB16 { params } => self.exec_uqsub16(params),
+            #[cfg(not(feature = "has-dsp-ext"))]
+            Instruction::UQSUB16 { .. } => Err(Fault::UndefInstr),
 
             // --------------------------------------------
             //
@@ -544,6 +610,7 @@ impl ExecutorHelper for Processor {
             Instruction::MOVT { params } => self.exec_movt(*params),
 
             Instruction::REV { params, .. } => self.exec_rev(*params),
+            Instruction::RBIT { params } => self.exec_rbit(*params),
             Instruction::REV16 { params, .. } => self.exec_rev16(*params),
             Instruction::REVSH { params, .. } => self.exec_revsh(*params),
 
@@ -633,6 +700,7 @@ impl ExecutorHelper for Processor {
             //
             // --------------------------------------------
             Instruction::DMB => self.exec_dmb(),
+            Instruction::CLREX => self.exec_clrex(),
             Instruction::DSB => self.exec_dsb(),
             Instruction::ISB => self.exec_isb(),
 
