@@ -354,7 +354,6 @@ impl Processor {
             lr: 0,
             // TODO make flash size configurable
             code: FlashMemory::new(65536, &vec![0; 65536].into_boxed_slice()),
-            // TODO make RAM size configurable
             sram: RAM::new_with_fill(0x2000_0000, 128 * 1024, 0xcd),
             itm_file: None,
             sleeping: false,
@@ -422,6 +421,12 @@ impl Processor {
     /// Configure flash memory
     pub fn flash_memory<'a>(&'a mut self, flash_size: usize, code: &[u8]) -> &'a mut Self {
         self.code = FlashMemory::new(flash_size, code);
+        self
+    }
+
+    /// Configure the size of the SRAM at `0x2000_0000`
+    pub fn ram_memory(&mut self, ram_size: usize) -> &mut Self {
+        self.sram = RAM::new_with_fill(0x2000_0000, ram_size, 0xcd);
         self
     }
 

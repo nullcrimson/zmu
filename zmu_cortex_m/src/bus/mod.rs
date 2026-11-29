@@ -583,4 +583,16 @@ mod tests {
         assert_eq!(processor.read32(0xE000_E100).unwrap(), 0);
         assert_eq!(processor.read32(0xE000_E104).unwrap(), 1);
     }
+
+    #[test]
+    fn test_ram_memory_sets_sram_size() {
+        let mut processor = Processor::new();
+        assert!(processor.write32(0x2002_fffc, 1).is_err());
+
+        processor.ram_memory(192 * 1024);
+
+        assert_eq!(processor.write32(0x2002_fffc, 1), Ok(()));
+        assert_eq!(processor.read32(0x2002_fffc), Ok(1));
+        assert!(processor.write32(0x2003_0000, 1).is_err());
+    }
 }
