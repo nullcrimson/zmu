@@ -667,16 +667,19 @@ impl ExceptionHandling for Processor {
     }
 
     fn exception_entry(&mut self, exception: Exception, return_address: u32) -> Result<(), Fault> {
-        if exception == Exception::Reset {
+        let data_accesses = self.data_accesses.get();
+        let result = if exception == Exception::Reset {
             self.reset()
         } else {
             if let Exception::Interrupt { n } = exception {
                 self.nvic_unpend_interrupt(n);
             }
             self.push_stack(exception, return_address)
-                .map_err(Fault::on_exception_entry_stack)?;
-            self.exception_taken(exception)
-        }
+                .map_err(Fault::on_exception_entry_stack)
+                .and_then(|()| self.exception_taken(exception))
+        };
+        self.data_accesses.set(data_accesses);
+        result
     }
 
     fn exception_return(&mut self, exc_return: u32) -> Result<(), Fault> {

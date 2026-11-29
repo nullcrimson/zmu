@@ -13,7 +13,10 @@ use crate::core::operation::condition_test;
 use crate::core::register::{Apsr, BaseReg, Ipsr};
 use crate::decoder::Decoder;
 use crate::memory::map::MapMemory;
-use crate::peripheral::{dwt::Dwt, systick::SysTick};
+use crate::peripheral::{
+    dwt::{CycleCounterMode, Dwt},
+    systick::SysTick,
+};
 
 use crate::{CachedInstruction, Processor};
 
@@ -869,7 +872,7 @@ impl Executor for Processor {
             self.syst_step(1);
         }
         self.check_exceptions();
-        if (self.dwt_ctrl & 1) != 0 {
+        if (self.dwt_ctrl & 1) != 0 && self.cycle_counter_mode == CycleCounterMode::Cycles {
             self.dwt_tick(1);
         }
     }
@@ -877,6 +880,8 @@ impl Executor for Processor {
     #[inline(always)]
     fn step(&mut self) {
         let pc = self.get_pc();
+        let instruction_count = self.instruction_count;
+        self.data_accesses.set(0);
         let mapped_pc = if self.mem_map.is_some() {
             (self.map_address(pc) >> 1) as usize
         } else {
@@ -900,7 +905,14 @@ impl Executor for Processor {
         };
         self.cycle_count += u64::from(count);
         if (self.dwt_ctrl & 1) != 0 {
-            self.dwt_tick(count);
+            let ticks = match self.cycle_counter_mode {
+                CycleCounterMode::Cycles => count,
+                CycleCounterMode::Instructions => {
+                    (self.instruction_count - instruction_count) as u32
+                }
+                CycleCounterMode::DataAccesses => self.data_accesses.get(),
+            };
+            self.dwt_tick(ticks);
         }
         if (self.syst_csr & 1) != 0 {
             self.syst_step(count);

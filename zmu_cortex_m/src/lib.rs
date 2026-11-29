@@ -49,11 +49,13 @@ use crate::core::register::{Apsr, BaseReg, Control, PSR, Reg};
 use crate::memory::flash::FlashMemory;
 use crate::memory::map::MemoryMapConfig;
 use crate::memory::ram::RAM;
+use crate::peripheral::dwt::CycleCounterMode;
 use crate::semihosting::SemihostingCommand;
 use crate::semihosting::SemihostingResponse;
 
 use crate::core::exception::ExceptionState;
 use decoder::Decoder;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt;
 use std::io;
@@ -215,6 +217,8 @@ pub struct Processor {
 
     pub dwt_ctrl: u32,
     pub dwt_cyccnt: u32,
+    cycle_counter_mode: CycleCounterMode,
+    data_accesses: Cell<u32>,
 
     pub syst_rvr: u32,
     pub syst_cvr: u32,
@@ -402,6 +406,8 @@ impl Processor {
 
             dwt_ctrl: 0x4000_0000,
             dwt_cyccnt: 0,
+            cycle_counter_mode: CycleCounterMode::Cycles,
+            data_accesses: Cell::new(0),
 
             nvic_interrupt_enabled: [0; 16],
             nvic_interrupt_pending: [0; 16],
@@ -463,6 +469,17 @@ impl Processor {
     /// Return the active fault-trap mode.
     pub fn get_fault_trap_mode(&self) -> FaultTrapMode {
         self.fault_trap_mode
+    }
+
+    /// Configure what the DWT cycle counter (CYCCNT) counts.
+    pub fn cycle_counter_mode(&mut self, mode: CycleCounterMode) -> &mut Self {
+        self.cycle_counter_mode = mode;
+        self
+    }
+
+    /// Return what the DWT cycle counter (CYCCNT) counts.
+    pub fn get_cycle_counter_mode(&self) -> CycleCounterMode {
+        self.cycle_counter_mode
     }
 
     /// Take the currently pending fault trap, if any.
