@@ -257,6 +257,16 @@ pub struct Reg2ShiftNoSetFlagsParams {
 
 #[allow(missing_docs)]
 #[derive(PartialEq, Debug, Copy, Clone)]
+pub struct Reg3ShiftNoSetFlagsParams {
+    pub rd: Reg,
+    pub rn: Reg,
+    pub rm: Reg,
+    pub shift_t: SRType,
+    pub shift_n: u8,
+}
+
+#[allow(missing_docs)]
+#[derive(PartialEq, Debug, Copy, Clone)]
 pub struct Reg2RnRmParams {
     pub rn: Reg,
     pub rm: Reg,
@@ -537,6 +547,35 @@ pub struct Reg643232Params {
     pub rdhi: Reg,
     pub rm: Reg,
     pub rn: Reg,
+}
+
+#[allow(missing_docs)]
+#[derive(PartialEq, Debug, Copy, Clone)]
+pub struct Reg2SatParams {
+    pub rd: Reg,
+    pub rn: Reg,
+    pub saturate_to: u8,
+    pub shift_t: SRType,
+    pub shift_n: u8,
+}
+
+#[allow(missing_docs)]
+#[derive(PartialEq, Debug, Copy, Clone)]
+pub struct Reg2Sat16Params {
+    pub rd: Reg,
+    pub rn: Reg,
+    pub saturate_to: u8,
+}
+
+#[allow(missing_docs)]
+#[derive(PartialEq, Debug, Copy, Clone)]
+pub struct Reg643232HighParams {
+    pub rdlo: Reg,
+    pub rdhi: Reg,
+    pub rn: Reg,
+    pub rm: Reg,
+    pub n_high: bool,
+    pub m_high: bool,
 }
 
 #[allow(missing_docs)]
@@ -924,16 +963,16 @@ pub enum Instruction {
         params: Reg4HighParams,
     },
 
-    //SMLAL second variant?
-
     // Signed Multiply Accumulate Long, halfwords
     // SMLABB, SMLABT, SMLATT, SMLATB
 
     // Signed Multiply Accumulate Dual
     // SMLAD, SMLADX
-
-    // Signed Multiply Accumulate Long, halfwords
-    // SMLALBB, SMLALBT, SMLALTT, SMLALTB
+    /// Signed Multiply Accumulate Long, halfwords
+    /// variants: SMLALBB, SMLALBT, SMLALTB, SMLALTT
+    SMLALXY {
+        params: Reg643232HighParams,
+    },
 
     // Signed Multiply Accumulate Long Dual
     // SMLALD, SMLALDX
@@ -993,19 +1032,31 @@ pub enum Instruction {
     // Subgroup: Saturating instructions (ARMv7-M base arch)
     //
     //SSAT
-    //USAT
+    /// Unsigned Saturate, sets Q on saturation
+    USAT {
+        params: Reg2SatParams,
+    },
 
     //
     // Subgroup: Halfword saturating instructions, (ARMv7-M DSP extensions)
     //
-    //USAT16
+    /// Unsigned Saturate 16, sets Q on saturation
+    USAT16 {
+        params: Reg2Sat16Params,
+    },
     //SSAT16
 
     //
     // Subgroup: Saturating addition and subtraction instructions, Armv7-M DSP extension
     //
-    //QADD
-    //QSUB
+    /// Saturating Add, sets Q on saturation
+    QADD {
+        params: Reg3NoSetFlagsParams,
+    },
+    /// Saturating Subtract, sets Q on saturation
+    QSUB {
+        params: Reg3NoSetFlagsParams,
+    },
     //QDADD
     //QDSUB
 
@@ -1042,17 +1093,33 @@ pub enum Instruction {
     //
     // Subgroup: Packing and unpacking instructions, Armv7-M DSP extension
     //
-    //PKHBT, PKHTB
+    /// Pack Halfword, bottom from Rn, top from shifted Rm
+    PKHBT {
+        params: Reg3ShiftNoSetFlagsParams,
+    },
+    /// Pack Halfword, top from Rn, bottom from shifted Rm
+    PKHTB {
+        params: Reg3ShiftNoSetFlagsParams,
+    },
     //SXTAB
     //SXTAB16
-    //SXTAH
+    /// Signed Extend and Add Halfword
+    SXTAH {
+        params: Reg3UsizeParams,
+    },
     //SXTB16
     UXTAB {
         params: Reg3UsizeParams,
     },
     //UXTAB16
-    //UXTAH
-    //UXTB16
+    /// Unsigned Extend and Add Halfword
+    UXTAH {
+        params: Reg3UsizeParams,
+    },
+    /// Unsigned Extend Byte 16
+    UXTB16 {
+        params: Reg2UsizeParams,
+    },
 
     // --------------------------------------------
     //
@@ -1082,6 +1149,30 @@ pub enum Instruction {
     UADD8 {
         params: Reg3NoSetFlagsParams,
     },
+    /// Saturating Add 16, no Q or GE update
+    QADD16 {
+        params: Reg3NoSetFlagsParams,
+    },
+    /// Saturating Subtract 16, no Q or GE update
+    QSUB16 {
+        params: Reg3NoSetFlagsParams,
+    },
+    /// Unsigned Saturating Add 8
+    UQADD8 {
+        params: Reg3NoSetFlagsParams,
+    },
+    /// Unsigned Saturating Add 16
+    UQADD16 {
+        params: Reg3NoSetFlagsParams,
+    },
+    /// Unsigned Saturating Subtract 8
+    UQSUB8 {
+        params: Reg3NoSetFlagsParams,
+    },
+    /// Unsigned Saturating Subtract 16
+    UQSUB16 {
+        params: Reg3NoSetFlagsParams,
+    },
 
     // --------------------------------------------
     //
@@ -1108,7 +1199,10 @@ pub enum Instruction {
     MOVT {
         params: MovtParams,
     },
-    // RBIT
+    /// Reverse Bits
+    RBIT {
+        params: Reg2RdRmParams,
+    },
     /// Byte-reverse word
     REV {
         params: Reg2RdRmParams,
@@ -1313,7 +1407,8 @@ pub enum Instruction {
     // Group: Miscellaneous instructions
     //
     // --------------------------------------------
-    //CLREX
+    /// Clear Exclusive
+    CLREX,
     //DBG
     /// Data Memory Barrier
     DMB,
@@ -2050,6 +2145,7 @@ impl fmt::Display for Instruction {
                 if affect_fault { "f" } else { "" }
             ),
             Self::DMB => write!(f, "dmb"),
+            Self::CLREX => write!(f, "clrex"),
             Self::DSB => write!(f, "dsb"),
             Self::EOR_reg { params, thumb32 } => write!(
                 f,
@@ -2352,6 +2448,24 @@ impl fmt::Display for Instruction {
             ),
 
             Self::REV { params, .. } => write!(f, "rev {}, {}", params.rd, params.rm),
+            Self::RBIT { params } => write!(f, "rbit {}, {}", params.rd, params.rm),
+            Self::USAT { params } => write!(
+                f,
+                "usat {}, #{}, {}{}",
+                params.rd,
+                params.saturate_to,
+                params.rn,
+                match (params.shift_t, params.shift_n) {
+                    (_, 0) => String::new(),
+                    (SRType::ASR, n) => format!(", asr #{n}"),
+                    (_, n) => format!(", lsl #{n}"),
+                }
+            ),
+            Self::USAT16 { params } => write!(
+                f,
+                "usat16 {}, #{}, {}",
+                params.rd, params.saturate_to, params.rn
+            ),
             Self::REV16 { params, .. } => write!(f, "rev16 {}, {}", params.rd, params.rm),
             Self::REVSH { params, .. } => write!(f, "revsh {}, {}", params.rd, params.rm),
             Self::ROR_reg { params, .. } => write!(
@@ -2552,6 +2666,88 @@ impl fmt::Display for Instruction {
                 write!(f, "uadd8 {}, {}, {}", params.rd, params.rn, params.rm)
             }
             Self::SEL { params } => write!(f, "sel {}, {}, {}", params.rd, params.rn, params.rm),
+            Self::QADD16 { params } => {
+                write!(f, "qadd16 {}, {}, {}", params.rd, params.rn, params.rm)
+            }
+            Self::QSUB16 { params } => {
+                write!(f, "qsub16 {}, {}, {}", params.rd, params.rn, params.rm)
+            }
+            Self::UQADD8 { params } => {
+                write!(f, "uqadd8 {}, {}, {}", params.rd, params.rn, params.rm)
+            }
+            Self::UQADD16 { params } => {
+                write!(f, "uqadd16 {}, {}, {}", params.rd, params.rn, params.rm)
+            }
+            Self::UQSUB8 { params } => {
+                write!(f, "uqsub8 {}, {}, {}", params.rd, params.rn, params.rm)
+            }
+            Self::UQSUB16 { params } => {
+                write!(f, "uqsub16 {}, {}, {}", params.rd, params.rn, params.rm)
+            }
+            Self::QADD { params } => write!(f, "qadd {}, {}, {}", params.rd, params.rm, params.rn),
+            Self::QSUB { params } => write!(f, "qsub {}, {}, {}", params.rd, params.rm, params.rn),
+            Self::PKHBT { params } => write!(
+                f,
+                "pkhbt {}, {}, {}{}",
+                params.rd,
+                params.rn,
+                params.rm,
+                if params.shift_n > 0 {
+                    format!(", lsl #{}", params.shift_n)
+                } else {
+                    String::new()
+                }
+            ),
+            Self::PKHTB { params } => write!(
+                f,
+                "pkhtb {}, {}, {}, asr #{}",
+                params.rd, params.rn, params.rm, params.shift_n
+            ),
+            Self::SXTAH { params } => write!(
+                f,
+                "sxtah {}, {}, {}{}",
+                params.rd,
+                params.rn,
+                params.rm,
+                if params.rotation > 0 {
+                    format!(", ror #{}", params.rotation)
+                } else {
+                    String::new()
+                }
+            ),
+            Self::UXTAH { params } => write!(
+                f,
+                "uxtah {}, {}, {}{}",
+                params.rd,
+                params.rn,
+                params.rm,
+                if params.rotation > 0 {
+                    format!(", ror #{}", params.rotation)
+                } else {
+                    String::new()
+                }
+            ),
+            Self::UXTB16 { params } => write!(
+                f,
+                "uxtb16 {}, {}{}",
+                params.rd,
+                params.rm,
+                if params.rotation > 0 {
+                    format!(", ror #{}", params.rotation)
+                } else {
+                    String::new()
+                }
+            ),
+            Self::SMLALXY { params } => write!(
+                f,
+                "smlal{}{} {}, {}, {}, {}",
+                if params.n_high { "T" } else { "B" },
+                if params.m_high { "T" } else { "B" },
+                params.rdlo,
+                params.rdhi,
+                params.rn,
+                params.rm
+            ),
             // ARMv7-M
             Self::UDIV { params } => write!(f, "udiv {}, {}, {}", params.rd, params.rn, params.rm),
             Self::SDIV { params } => write!(f, "sdiv {}, {}, {}", params.rd, params.rn, params.rm),
@@ -2989,7 +3185,7 @@ pub fn instruction_size(instruction: &Instruction) -> usize {
         Instruction::CBZ { .. } => 2,
         Instruction::CBNZ { .. } => 2,
         //CDP
-        //CLREX
+        Instruction::CLREX => 4,
         Instruction::CLZ { .. } => 4,
         Instruction::CMN_imm { .. } => 4,
         Instruction::CMN_reg { thumb32, .. } => isize_t(*thumb32),
@@ -3060,7 +3256,8 @@ pub fn instruction_size(instruction: &Instruction) -> usize {
         Instruction::ORR_imm { .. } => 4,
         Instruction::ORR_reg { thumb32, .. } => isize_t(*thumb32),
 
-        //PKHBT, PKHTB
+        Instruction::PKHBT { .. } => 4,
+        Instruction::PKHTB { .. } => 4,
         Instruction::PLD_imm { .. } => 4,
         Instruction::PLD_lit { .. } => 4,
         Instruction::PLD_reg { .. } => 4,
@@ -3069,18 +3266,17 @@ pub fn instruction_size(instruction: &Instruction) -> usize {
         Instruction::POP { thumb32, .. } => isize_t(*thumb32),
         Instruction::PUSH { thumb32, .. } => isize_t(*thumb32),
 
-        //QADD16
+        Instruction::QADD16 { .. } => 4,
         //QADD8
         //QASX
         //QSAX
-        //QADD
-        //QSUB
+        Instruction::QADD { .. } => 4,
+        Instruction::QSUB { .. } => 4,
         //QDADD
         //QDSUB
-        //QSUB16
+        Instruction::QSUB16 { .. } => 4,
         //QSUB8
-
-        //RBIT
+        Instruction::RBIT { .. } => 4,
         Instruction::REV { thumb32, .. } => isize_t(*thumb32),
         Instruction::REV16 { thumb32, .. } => isize_t(*thumb32),
         Instruction::REVSH { thumb32, .. } => isize_t(*thumb32),
@@ -3107,7 +3303,7 @@ pub fn instruction_size(instruction: &Instruction) -> usize {
         Instruction::SMLA { .. } => 4,
         //SMLAD
         Instruction::SMLAL { .. } => 4,
-        //SMLAL second variant?
+        Instruction::SMLALXY { .. } => 4,
         //SMLALD
         //SMLAW
         //SMLSD
@@ -3146,7 +3342,7 @@ pub fn instruction_size(instruction: &Instruction) -> usize {
         Instruction::SVC { .. } => 2,
         //SXTAB
         //SXTAB16
-        //SXTAH
+        Instruction::SXTAH { .. } => 4,
         Instruction::SXTB { thumb32, .. } => isize_t(*thumb32),
         //SXTB16
         Instruction::SXTH { thumb32, .. } => isize_t(*thumb32),
@@ -3173,22 +3369,23 @@ pub fn instruction_size(instruction: &Instruction) -> usize {
         //UMAAL
         Instruction::UMLAL { .. } => 4,
         Instruction::UMULL { .. } => 4,
-        //UQADD16
-        //UQADD8
+        Instruction::UQADD16 { .. } => 4,
+        Instruction::UQADD8 { .. } => 4,
         //UQASX
         //UQSAX
-        //UQSUB16
-        //UQSUB8
+        Instruction::UQSUB16 { .. } => 4,
+        Instruction::UQSUB8 { .. } => 4,
         //USAD8
         //USADA8
-        //USAT
-        //USAT16
+        Instruction::USAT { .. } => 4,
+        Instruction::USAT16 { .. } => 4,
         //USAX
         //USUB16
         //USUB8
         Instruction::UXTAB { .. } => 4,
         //UXTAB16
-        //UXTAH
+        Instruction::UXTAH { .. } => 4,
+        Instruction::UXTB16 { .. } => 4,
         Instruction::UXTB { thumb32, .. } => isize_t(*thumb32),
         Instruction::UXTH { thumb32, .. } => isize_t(*thumb32),
 

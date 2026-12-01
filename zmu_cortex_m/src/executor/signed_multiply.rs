@@ -5,7 +5,7 @@ use crate::executor::{ExecuteSuccess, ExecutorHelper};
 use super::ExecuteResult;
 use crate::core::instruction::Reg643232Params;
 #[cfg(feature = "has-dsp-ext")]
-use crate::core::instruction::{Reg3HighParams, Reg4HighParams};
+use crate::core::instruction::{Reg3HighParams, Reg4HighParams, Reg643232HighParams};
 #[cfg(feature = "has-dsp-ext")]
 use crate::core::register::Apsr;
 use crate::core::{bits::Bits, register::BaseReg};
@@ -18,6 +18,18 @@ pub trait IsaSignedMultiply {
     fn exec_smul(&mut self, params: &Reg3HighParams) -> ExecuteResult;
     #[cfg(feature = "has-dsp-ext")]
     fn exec_smla(&mut self, params: &Reg4HighParams) -> ExecuteResult;
+    #[cfg(feature = "has-dsp-ext")]
+    fn exec_smlalxy(&mut self, params: &Reg643232HighParams) -> ExecuteResult;
+}
+
+#[cfg(feature = "has-dsp-ext")]
+fn halfword(value: u32, high: bool) -> i64 {
+    let bits = if high {
+        value.get_bits(16..32)
+    } else {
+        value.get_bits(0..16)
+    };
+    i64::from(bits as u16 as i16)
 }
 
 impl IsaSignedMultiply for Processor {
@@ -110,11 +122,32 @@ impl IsaSignedMultiply for Processor {
         }
         Ok(ExecuteSuccess::NotTaken)
     }
+
+    #[cfg(feature = "has-dsp-ext")]
+    fn exec_smlalxy(&mut self, params: &Reg643232HighParams) -> ExecuteResult {
+        if self.condition_passed() {
+            let operand1 = halfword(self.get_r(params.rn), params.n_high);
+            let operand2 = halfword(self.get_r(params.rm), params.m_high);
+
+            let rdlo = u64::from(self.get_r(params.rdlo));
+            let rdhi = u64::from(self.get_r(params.rdhi));
+            let accumulator = ((rdhi << 32) | rdlo) as i64;
+
+            let result = accumulator.wrapping_add(operand1 * operand2) as u64;
+
+            self.set_r(params.rdlo, result.get_bits(0..32) as u32);
+            self.set_r(params.rdhi, result.get_bits(32..64) as u32);
+            return Ok(ExecuteSuccess::Taken { cycles: 1 });
+        }
+        Ok(ExecuteSuccess::NotTaken)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "has-dsp-ext")]
+    use crate::core::instruction::Reg643232HighParams;
     use crate::core::{instruction::Instruction, register::Reg};
 
     #[cfg(feature = "has-dsp-ext")]
@@ -413,5 +446,113 @@ mod tests {
         };
         let result = core.execute_internal(&instruction);
         assert_eq!(result, Err(Fault::UndefInstr));
+    }
+
+    #[cfg(feature = "has-dsp-ext")]
+    #[test]
+    fn test_smlalbb_carries_into_rdhi() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R2, 0x1234_8000);
+        core.set_r(Reg::R3, 0x5678_8000);
+        core.set_r(Reg::R0, 0xffff_ffff);
+        core.set_r(Reg::R1, 0x0000_0000);
+
+        let instruction = Instruction::SMLALXY {
+            params: Reg643232HighParams {
+                rdlo: Reg::R0,
+                rdhi: Reg::R1,
+                rn: Reg::R2,
+                rm: Reg::R3,
+                n_high: false,
+                m_high: false,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0x3fff_ffff);
+        assert_eq!(core.get_r(Reg::R1), 0x0000_0001);
+        assert!(!core.psr.get_q());
+    }
+
+    #[cfg(feature = "has-dsp-ext")]
+    #[test]
+    fn test_smlalbt_negative_product() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R2, 0x0000_0002);
+        core.set_r(Reg::R3, 0xffff_0000);
+        core.set_r(Reg::R0, 0x0000_0000);
+        core.set_r(Reg::R1, 0x0000_0000);
+
+        let instruction = Instruction::SMLALXY {
+            params: Reg643232HighParams {
+                rdlo: Reg::R0,
+                rdhi: Reg::R1,
+                rn: Reg::R2,
+                rm: Reg::R3,
+                n_high: false,
+                m_high: true,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0xffff_fffe);
+        assert_eq!(core.get_r(Reg::R1), 0xffff_ffff);
+        assert!(!core.psr.get_q());
+    }
+
+    #[cfg(feature = "has-dsp-ext")]
+    #[test]
+    fn test_smlaltb_wraps_without_q() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R2, 0x7fff_0000);
+        core.set_r(Reg::R3, 0x0000_7fff);
+        core.set_r(Reg::R0, 0xffff_ffff);
+        core.set_r(Reg::R1, 0x7fff_ffff);
+
+        let instruction = Instruction::SMLALXY {
+            params: Reg643232HighParams {
+                rdlo: Reg::R0,
+                rdhi: Reg::R1,
+                rn: Reg::R2,
+                rm: Reg::R3,
+                n_high: true,
+                m_high: false,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0x3fff_0000);
+        assert_eq!(core.get_r(Reg::R1), 0x8000_0000);
+        assert!(!core.psr.get_q());
+    }
+
+    #[cfg(feature = "has-dsp-ext")]
+    #[test]
+    fn test_smlaltt_cancels_accumulator() {
+        let mut core = Processor::new();
+        core.psr.value = 0;
+        core.set_r(Reg::R2, 0x8000_0000);
+        core.set_r(Reg::R3, 0x0003_0000);
+        core.set_r(Reg::R0, 0x0001_8000);
+        core.set_r(Reg::R1, 0x0000_0000);
+
+        let instruction = Instruction::SMLALXY {
+            params: Reg643232HighParams {
+                rdlo: Reg::R0,
+                rdhi: Reg::R1,
+                rn: Reg::R2,
+                rm: Reg::R3,
+                n_high: true,
+                m_high: true,
+            },
+        };
+        core.execute_internal(&instruction).unwrap();
+
+        assert_eq!(core.get_r(Reg::R0), 0x0000_0000);
+        assert_eq!(core.get_r(Reg::R1), 0x0000_0000);
+        assert!(!core.psr.get_q());
     }
 }

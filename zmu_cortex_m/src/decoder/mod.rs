@@ -49,6 +49,8 @@ mod dmb;
 mod dsb;
 
 mod eor;
+#[cfg(feature = "has-dsp-ext")]
+mod extend_add_halfword;
 
 mod isb;
 mod it;
@@ -76,10 +78,17 @@ mod nop;
 mod orn;
 mod orr;
 
+#[cfg(feature = "has-dsp-ext")]
+mod parallel_add_sub;
+#[cfg(feature = "has-dsp-ext")]
+mod pkh;
 mod pld;
 mod pli;
 mod pop;
 mod push;
+
+#[cfg(feature = "has-dsp-ext")]
+mod qadd_qsub;
 
 mod rbit;
 mod rev;
@@ -95,6 +104,8 @@ mod sev;
 #[cfg(feature = "has-dsp-ext")]
 mod smla;
 mod smlal;
+#[cfg(feature = "has-dsp-ext")]
+mod smlalxy;
 #[cfg(feature = "has-dsp-ext")]
 mod smul;
 mod smull;
@@ -118,6 +129,8 @@ mod umlal;
 mod umull;
 mod uxt;
 mod uxtab;
+#[cfg(feature = "has-dsp-ext")]
+mod uxtb16;
 
 #[cfg(feature = "has-fp")]
 mod vabs;
@@ -287,8 +300,24 @@ use {
 
 #[cfg(feature = "has-dsp-ext")]
 use self::{
-    sel::decode_SEL_t1, smla::decode_SMLA_t1, smul::decode_SMUL_t1, uadd8::decode_UADD8_t1,
+    extend_add_halfword::{decode_SXTAH_t1, decode_UXTAH_t1},
+    parallel_add_sub::{
+        decode_QADD16_t1, decode_QSUB16_t1, decode_UQADD8_t1, decode_UQADD16_t1, decode_UQSUB8_t1,
+        decode_UQSUB16_t1,
+    },
+    pkh::decode_PKH_t1,
+    qadd_qsub::{decode_QADD_t1, decode_QSUB_t1},
+    sel::decode_SEL_t1,
+    smla::decode_SMLA_t1,
+    smlalxy::decode_SMLALXY_t1,
+    smul::decode_SMUL_t1,
+    uadd8::decode_UADD8_t1,
+    usat::decode_USAT16_t1,
+    uxtb16::decode_UXTB16_t1,
 };
+#[cfg(feature = "has-dsp-ext")]
+use crate::core::instruction::Reg3NoSetFlagsParams;
+use crate::core::register::Reg;
 
 use crate::Processor;
 use crate::core::thumb::ThumbCode;
@@ -368,6 +397,23 @@ fn decode_UDF_t2(opcode: u32) -> Instruction {
         opcode: opcode.into(),
         thumb32: true,
     }
+}
+
+fn is_bad_reg(reg: Reg) -> bool {
+    reg == Reg::SP || reg == Reg::PC
+}
+
+#[cfg(feature = "has-dsp-ext")]
+fn decode_reg3_dsp(opcode: u32, variant: fn(Reg3NoSetFlagsParams) -> Instruction) -> Instruction {
+    let params = Reg3NoSetFlagsParams {
+        rd: opcode.get_bits(8..12).into(),
+        rn: opcode.get_bits(16..20).into(),
+        rm: opcode.get_bits(0..4).into(),
+    };
+    if is_bad_reg(params.rd) || is_bad_reg(params.rn) || is_bad_reg(params.rm) {
+        return decode_UDF_t2(opcode);
+    }
+    variant(params)
 }
 
 include!(concat!(env!("OUT_DIR"), "/decode_16.rs"));

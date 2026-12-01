@@ -11,6 +11,13 @@ use crate::{Processor, decoder::is_thumb32};
 impl Processor {
     /// Read instruction halfwords without mutating fault-status side channels.
     pub fn fetch_code(&self, pc: u32) -> Result<ThumbCode, Fault> {
+        let data_accesses = self.data_accesses.get();
+        let code = self.read_code(pc);
+        self.data_accesses.set(data_accesses);
+        code
+    }
+
+    fn read_code(&self, pc: u32) -> Result<ThumbCode, Fault> {
         let hw = self.read16(pc).map_err(Fault::on_instruction_fetch)?;
 
         if is_thumb32(hw) {

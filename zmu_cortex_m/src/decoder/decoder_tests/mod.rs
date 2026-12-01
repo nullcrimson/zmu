@@ -1,3 +1,6 @@
+#[cfg(feature = "has-dsp-ext")]
+use crate::core::instruction::Reg2Sat16Params;
+use crate::core::instruction::Reg2SatParams;
 use crate::core::instruction::{
     BfcParams, BfiParams, BfxParams, CondBranchParams, Imm32Carry, MovtParams, ParamsRegImm32,
     Reg2DoubleParams, Reg2FullParams, Reg2ImmCarryParams, Reg2ImmParams, Reg2Params,
@@ -8,7 +11,9 @@ use crate::core::instruction::{
     RegImmCarryNoSetFlagsParams, RegImmCarryParams, RegImmParams, SRType, SetFlags,
 };
 #[cfg(feature = "has-dsp-ext")]
-use crate::core::instruction::{Reg3HighParams, Reg4HighParams};
+use crate::core::instruction::{
+    Reg3HighParams, Reg3ShiftNoSetFlagsParams, Reg4HighParams, Reg643232HighParams,
+};
 
 #[cfg(feature = "has-fp")]
 use crate::core::instruction::{

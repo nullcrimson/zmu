@@ -48,6 +48,7 @@ pub trait Bus {
 impl Bus for Processor {
     #[inline(always)]
     fn read8(&self, bus_addr: u32) -> Result<u8, Fault> {
+        self.count_data_access();
         let addr = self.map_address(bus_addr);
 
         if self.sram.in_range(addr) {
@@ -79,6 +80,7 @@ impl Bus for Processor {
 
     #[inline(always)]
     fn read16(&self, bus_addr: u32) -> Result<u16, Fault> {
+        self.count_data_access();
         let addr = self.map_address(bus_addr);
 
         if self.sram.in_range(addr) {
@@ -115,6 +117,7 @@ impl Bus for Processor {
 
     #[inline(always)]
     fn read32(&mut self, bus_addr: u32) -> Result<u32, Fault> {
+        self.count_data_access();
         let addr = self.map_address(bus_addr);
 
         if self.sram.in_range(addr) {
@@ -201,6 +204,7 @@ impl Bus for Processor {
 
     #[inline(always)]
     fn write32(&mut self, bus_addr: u32, value: u32) -> Result<(), Fault> {
+        self.count_data_access();
         let addr = self.map_address(bus_addr);
 
         if self.sram.in_range(addr) {
@@ -280,6 +284,7 @@ impl Bus for Processor {
 
     #[inline(always)]
     fn write16(&mut self, bus_addr: u32, value: u16) -> Result<(), Fault> {
+        self.count_data_access();
         let addr = self.map_address(bus_addr);
 
         if self.sram.in_range(addr) {
@@ -320,6 +325,7 @@ impl Bus for Processor {
 
     #[inline(always)]
     fn write8(&mut self, bus_addr: u32, value: u8) -> Result<(), Fault> {
+        self.count_data_access();
         let addr = self.map_address(bus_addr);
 
         if self.sram.in_range(addr) {
@@ -582,5 +588,17 @@ mod tests {
 
         assert_eq!(processor.read32(0xE000_E100).unwrap(), 0);
         assert_eq!(processor.read32(0xE000_E104).unwrap(), 1);
+    }
+
+    #[test]
+    fn test_ram_memory_sets_sram_size() {
+        let mut processor = Processor::new();
+        assert!(processor.write32(0x2002_fffc, 1).is_err());
+
+        processor.ram_memory(192 * 1024);
+
+        assert_eq!(processor.write32(0x2002_fffc, 1), Ok(()));
+        assert_eq!(processor.read32(0x2002_fffc), Ok(1));
+        assert!(processor.write32(0x2003_0000, 1).is_err());
     }
 }
